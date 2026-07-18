@@ -38,7 +38,7 @@ if [[ "${syn_dir}" != "${project_root}/syn" ]]; then
   exit 1
 fi
 if [[ -d "${syn_dir}" ]]; then
-  find "${syn_dir}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+  find "${syn_dir}" -mindepth 1 -maxdepth 1 ! -name '.gitignore' -exec rm -rf -- {} +
 fi
 
 for relative_target in script/__pycache__ .claude .agents; do
@@ -48,4 +48,4 @@ for relative_target in script/__pycache__ .claude .agents; do
   fi
 done
 
-echo "Cleaned syn contents, script/__pycache__, .claude, and .agents."
+echo "Cleaned syn contents except .gitignore, script/__pycache__, .claude, and .agents."
