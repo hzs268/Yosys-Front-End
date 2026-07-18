@@ -1,0 +1,26 @@
+# Run script/merge_lvt_liberty.py before this script. The merged standard-cell
+# Liberty is generated under syn/ so every generated artifact remains there.
+read_liberty -lib syn/asap7_lvt_tt_merged.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x32_6t122.lib
+script @RUN_DIR@/rtl_sources.ys
+hierarchy -check -top top_design
+
+# Synthesize while preserving the SRAM black box, then map all registers and
+# combinational logic to ASAP7 6-track LVT cells.
+synth -top top_design -flatten -noabc
+dfflibmap -liberty syn/asap7_lvt_tt_merged.lib
+opt_clean
+
+# The generated ABC command converts the period in sdc/top_design.sdc from
+# nanoseconds to picoseconds. The constraint file supplies the input driver
+# and a 1 fF output load; using -constr also makes ABC print its detailed
+# stime timing report.
+script @RUN_DIR@/abc_mapping.ys
+clean -purge
+
+tee -o @RUN_DIR@/rpt/top_design_check.rpt check
+tee -o @RUN_DIR@/rpt/top_design_area.rpt stat -top top_design -liberty syn/asap7_lvt_tt_merged.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x32_6t122.lib
+
+write_verilog -noattr @RUN_DIR@/output/top_design_netlist.v
+write_json @RUN_DIR@/top_design.json
+write_rtlil @RUN_DIR@/top_design.il

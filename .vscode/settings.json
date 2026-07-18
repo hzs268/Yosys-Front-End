@@ -1,0 +1,12 @@
+{
+    "files.eol": "\n",
+    "files.encoding": "utf8",
+    "C_Cpp.errorSquiggles": "enabled",
+    "C_Cpp.intelliSenseEngine": "default",
+    "C_Cpp.clang_format_style": "{ BasedOnStyle: Google, ColumnLimit: 110, BreakBeforeBraces: Attach, IndentWidth: 4, TabWidth: 4, UseTab: Never }",
+    "terminal.integrated.defaultProfile.windows": "Msys",
+    "files.associations": {
+        "*.lst": "tcl",
+        "*.f": "tcl"
+    }
+}
