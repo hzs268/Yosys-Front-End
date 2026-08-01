@@ -120,9 +120,11 @@ The root file list is `rtl/rtl.lst`. Each non-comment line may contain:
 - A `.v` or `.sv` source path.
 - A nested `.lst` or `.f` file path.
 - A nested list introduced with `-f` or `-F`.
+- One or more include directories introduced with `+incdir+DIR[+DIR...]`.
 
 Paths may be relative to the project root or to the list file containing them.
-Duplicate source entries are ignored, and recursive list cycles are rejected.
+Duplicate source and include-directory entries are ignored, and recursive list
+cycles are rejected.
 
 The current top module is `top_design`.
 

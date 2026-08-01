@@ -1,7 +1,42 @@
 # Run script/merge_lvt_liberty.py before this script. The merged standard-cell
 # Liberty is generated under syn/ so every generated artifact remains there.
 read_liberty -lib syn/asap7_lvt_tt_merged.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x16_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x18_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x20_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x32_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x34_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x36_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x40_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x48_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x64_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x72_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x74_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_128x4x80_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x16_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x18_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x20_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x32_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x34_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x36_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x40_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x48_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x64_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x72_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x74_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_256x4x80_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x16_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x18_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x20_6t122.lib
 read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x32_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x34_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x36_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x40_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x48_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x64_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x72_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x74_6t122.lib
+read_liberty -lib techlib/ASAP7-Front-End/lib/srambank_64x4x80_6t122.lib
 script @RUN_DIR@/rtl_sources.ys
 hierarchy -check -top top_design
 
@@ -19,7 +54,7 @@ script @RUN_DIR@/abc_mapping.ys
 clean -purge
 
 tee -o @RUN_DIR@/rpt/top_design_check.rpt check
-tee -o @RUN_DIR@/rpt/top_design_area.rpt stat -top top_design -liberty syn/asap7_lvt_tt_merged.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x32_6t122.lib
+tee -o @RUN_DIR@/rpt/top_design_area.rpt stat -top top_design -liberty syn/asap7_lvt_tt_merged.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x16_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x18_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x20_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x32_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x34_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x36_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x40_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x48_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x64_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x72_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x74_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_128x4x80_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x16_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x18_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x20_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x32_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x34_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x36_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x40_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x48_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x64_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x72_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x74_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_256x4x80_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x16_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x18_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x20_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x32_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x34_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x36_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x40_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x48_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x64_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x72_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x74_6t122.lib -liberty techlib/ASAP7-Front-End/lib/srambank_64x4x80_6t122.lib
 
 write_verilog -noattr @RUN_DIR@/output/top_design_netlist.v
 write_json @RUN_DIR@/top_design.json

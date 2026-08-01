@@ -37,6 +37,8 @@ def expand_file_list(
     active_lists: set[Path],
     seen_sources: set[Path],
     sources: list[Path],
+    seen_include_dirs: set[Path],
+    include_dirs: list[Path],
 ) -> None:
     list_path = list_path.resolve()
     if list_path in active_lists:
@@ -56,6 +58,24 @@ def expand_file_list(
             tokens = shlex.split(line, comments=True, posix=True)
             if not tokens:
                 continue
+            if len(tokens) == 1 and tokens[0].startswith("+incdir+"):
+                entries = tokens[0].split("+")[2:]
+                if not entries or any(not entry for entry in entries):
+                    raise ValueError(
+                        f"{list_path}:{line_number}: expected "
+                        f"'+incdir+DIR[+DIR...]', got {line!r}"
+                    )
+                for entry in entries:
+                    path = resolve_entry(entry, list_path)
+                    if not path.is_dir():
+                        raise FileNotFoundError(
+                            f"{list_path}:{line_number}: RTL include directory "
+                            f"not found: {path}"
+                        )
+                    if path not in seen_include_dirs:
+                        seen_include_dirs.add(path)
+                        include_dirs.append(path)
+                continue
             if tokens[0] in {"-f", "-F"}:
                 if len(tokens) != 2:
                     raise ValueError(
@@ -73,7 +93,14 @@ def expand_file_list(
 
             path = resolve_entry(entry, list_path)
             if nested:
-                expand_file_list(path, active_lists, seen_sources, sources)
+                expand_file_list(
+                    path,
+                    active_lists,
+                    seen_sources,
+                    sources,
+                    seen_include_dirs,
+                    include_dirs,
+                )
                 continue
             if path.suffix.lower() not in VERILOG_SUFFIXES:
                 raise ValueError(
@@ -97,14 +124,17 @@ def main() -> None:
     root_list = resolve_entry(sys.argv[1], PROJECT_ROOT / "rtl.lst")
     output = resolve_entry(sys.argv[2], PROJECT_ROOT / "generated.ys")
     sources: list[Path] = []
-    expand_file_list(root_list, set(), set(), sources)
+    include_dirs: list[Path] = []
+    expand_file_list(root_list, set(), set(), sources, set(), include_dirs)
     if not sources:
         raise ValueError(f"No RTL sources found through {root_list}")
 
     lines = ["# Generated from rtl/rtl.lst; do not edit."]
     for source in sources:
-        option = " -sv" if source.suffix.lower() == ".sv" else ""
-        lines.append(f"read_verilog{option} {yosys_path(source)}")
+        options = ["-sv"] if source.suffix.lower() == ".sv" else []
+        options.extend(f"-I{yosys_path(path)}" for path in include_dirs)
+        option_text = f" {' '.join(options)}" if options else ""
+        lines.append(f"read_verilog{option_text} {yosys_path(source)}")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"Generated {output.relative_to(PROJECT_ROOT)} with {len(sources)} RTL sources.")
