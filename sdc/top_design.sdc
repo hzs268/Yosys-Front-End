@@ -1,6 +1,6 @@
 # The SDC time unit is nanoseconds.
 # Change these four variables to tune the primary timing constraints.
-set period            0.625
+set period            0.833
 set uncertainty_ratio 0.025
 set delay_min_ratio   0.03
 set delay_max_ratio   0.03
