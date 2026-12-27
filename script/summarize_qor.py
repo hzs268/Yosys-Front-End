@@ -9,12 +9,13 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from abc_endpoints import logic_levels, report_endpoints
 from sdc_utils import read_sdc_constraints
 
 
 TOP_MODULE = "top_design"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SRAM_LIB_DIR = PROJECT_ROOT / "techlib/ASAP7-Front-End/lib"
+SRAM_LIB_DIR = PROJECT_ROOT / "techlib/asap7/macro/lib"
 SRAM_CELL_PREFIX = "srambank_"
 
 FLOAT = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
@@ -158,7 +159,25 @@ def main() -> None:
         )
 
     sram_count = sum(count for _, count, _, _ in sram_macros)
-    lvt_count = sum(cell_type.endswith("_ASAP7_6t_L") for cell_type in cell_types)
+    # Report the configured library separately from the VTs actually mapped.
+    suffixes = {"R": "RVT", "L": "LVT", "SL": "SLVT"}
+    vt_counts = Counter(
+        suffixes[m[1]]
+        for cell in cell_types
+        if (m := re.search(r"_ASAP7_75t_(R|L|SL)$", cell))
+    )
+    legacy = sum(t.endswith("_ASAP7_6t_L") for t in cell_types)
+    if legacy and vt_counts:
+        raise ValueError("Mixed 6T and 7.5T standard cells in one netlist")
+    if legacy:
+        vt_counts["LVT"] = legacy
+    track = "6" if legacy else "7.5"
+    library = re.search(r'Library "asap7sc7p5t_([A-Z_]+)_TT_merged"', timing_text)
+    configured = library[1].replace("_", "+") if library else "+".join(sorted(vt_counts))
+    driver_match = re.search(r'Setting driving cell to be "([^"]+)"', timing_text)
+    driver = driver_match[1] if driver_match else "unknown"
+    load_match = re.search(r"Setting output load to be ([0-9]+[.][0-9]+)", timing_text)
+    load = f"{float(load_match[1]):.2f} fF" if load_match else "unknown"
     total_area = float(area_match.group(1))
     sram_total_area = sum(count * area for _, count, area, _ in sram_macros)
     standard_cell_area = total_area - sram_total_area
@@ -172,7 +191,9 @@ def main() -> None:
     abc_gates = int(timing_match.group(1))
     abc_area = float(timing_match.group(2))
     delay_ps = float(timing_match.group(3))
-    raw_slack_ps = clock_period_ps - delay_ps
+    raw_slack_ps = round(clock_period_ps - delay_ps, 9)
+    levels = logic_levels(timing_text)
+    endpoint_lines = report_endpoints(run_dir, clock_period_ps, delay_ps)
     uncertainty_slack_ps = clock_period_ps - clock_uncertainty_ps - delay_ps
     input_slack_ps = (
         clock_period_ps - clock_uncertainty_ps - input_delay_max_ps - delay_ps
@@ -180,7 +201,7 @@ def main() -> None:
 
     lines = [
         "=========================================",
-        "ASAP7 LVT + SRAM synthesis QoR summary",
+        "ASAP7 + SRAM synthesis QoR summary",
         "=========================================",
         "",
         "-----------------------------------------",
@@ -188,19 +209,22 @@ def main() -> None:
         "-----------------------------------------",
         f"Top module                  : {TOP_MODULE}",
         f"SDC snapshot                : {sdc_file.as_posix()}",
-        "Standard-cell corner        : ASAP7 6-track LVT TT",
+        f"Standard-cell corner        : ASAP7 {track}-track {configured} TT",
         f"Used SRAM macro types       : {len(sram_macros)}",
         f"Clock period                : {clock_period_ps:.2f} ps "
         f"({1000.0 / clock_period_ps:.3f} GHz)",
         f"Clock uncertainty           : {clock_uncertainty_ps:.2f} ps",
         f"Maximum input/output delay  : {input_delay_max_ps:.2f} ps",
-        "ABC input driver            : BUFx2_ASAP7_6t_L",
-        "ABC output load             : 1.00 fF",
+        f"ABC input driver            : {driver}",
+        f"ABC output load             : {load}",
         "",
         "-----------------------------------------",
         "Area",
         "-----------------------------------------",
-        f"Mapped LVT instances        : {lvt_count}",
+        f"Mapped standard cells       : {sum(vt_counts.values())}",
+        f"Mapped RVT instances        : {vt_counts['RVT']}",
+        f"Mapped LVT instances        : {vt_counts['LVT']}",
+        f"Mapped SLVT instances       : {vt_counts['SLVT']}",
         f"SRAM macro instances        : {sram_count}",
         f"Standard-cell area          : {standard_cell_area:.6f}",
         f"Sequential-cell area        : {sequential_area:.6f} "
@@ -231,15 +255,18 @@ def main() -> None:
             "-----------------------------------------",
             f"ABC combinational gates     : {abc_gates}",
             f"ABC combinational area      : {abc_area:.2f}",
-            f"Critical path delay         : {delay_ps:.2f} ps",
-            f"Slack vs. clock period      : {raw_slack_ps:.2f} ps",
+            f"WNS                         : {min(0.0, raw_slack_ps):.2f} ps",
+            *endpoint_lines,
+            f"Worst path slack            : {raw_slack_ps:.2f} ps",
+            f"Worst path delay            : {delay_ps:.2f} ps",
+            f"Worst path logic levels     : {levels if levels is not None else 'N/A'}",
             f"Slack after uncertainty     : {uncertainty_slack_ps:.2f} ps",
-            f"Input-path constrained slack: {input_slack_ps:.2f} ps",
-            f"Critical start point        : {path_match.group(1)}",
-            f"Critical end point          : {path_match.group(2)}",
-            "Status                      : VIOLATED"
+            f"With uncertainty + I/O      : {input_slack_ps:.2f} ps",
+            f"Worst path start point      : {path_match.group(1)}",
+            f"Worst path end point        : {path_match.group(2)}",
+            "Status (ABC period budget)  : VIOLATED"
             if raw_slack_ps < 0
-            else "Status                      : MET",
+            else "Status (ABC period budget)  : MET",
             "",
             "-----------------------------------------",
             "SRAM Liberty timing-table envelopes by used macro (ns)",
@@ -262,17 +289,19 @@ def main() -> None:
             "",
             "Coverage and limitations",
             "------------------------",
-            "The detailed timing report contains the full ABC critical-path trace using",
-            "the merged LVT NLDM library. SRAM timing envelopes above come from the macro",
-            "Liberty. No OpenSTA/OpenROAD executable is installed, so this is pre-layout",
-            "library timing, not sign-off STA; interconnect parasitics and clock-tree delay",
-            "are not available.",
+            "ABC estimates use the same period for every combinational output.",
+            "WNS is the negative part of the worst slack. TNS sums negative slack",
+            "once per output. Violating paths count one worst path per failing output.",
+            "Levels include buffers and inverters and exclude the input (Path 0).",
+            "Node arrivals have 0.1 ps resolution. The worst delay uses 0.01 ps.",
+            "Uncertainty and I/O margins are separate estimates. No clock-to-Q, setup,",
+            "hold, SRAM arcs or routing parasitics enter these metrics.",
             "",
             "Detailed reports",
             "----------------",
-        f"Area   : {(rpt_dir / 'top_design_area.rpt').as_posix()}",
-        f"Timing : {(rpt_dir / 'top_design_timing.rpt').as_posix()}",
-        f"Log    : {(run_dir / 'top_design_yosys.log').as_posix()}",
+            f"Area   : {(rpt_dir / 'top_design_area.rpt').as_posix()}",
+            f"Timing : {(rpt_dir / 'top_design_timing.rpt').as_posix()}",
+            f"Log    : {(run_dir / 'top_design_yosys.log').as_posix()}",
         ]
     )
     output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
