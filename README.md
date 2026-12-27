@@ -1,6 +1,6 @@
 # Yosys-Front-End
 
-Yosys-Front-End is a compact RTL synthesis project built around Yosys and ABC.
+Yosys-Front-End is a compact RTL synthesis project using Yosys and ABC for mapping and OpenSTA for timing.
 It demonstrates a reproducible front-end flow that maps synthesizable Verilog
 to the ASAP7 7.5-track TT NLDM standard-cell libraries while
 preserving an ASAP7 SRAM macro.
@@ -9,7 +9,7 @@ The included `top_design` example contains a small 32-bit arithmetic/logic
 datapath, registered outputs, and one 256 x 32-bit synchronous SRAM instance.
 Each synthesis run produces a mapped gate-level netlist, detailed area and
 pre-layout timing reports, a concise QoR summary, intermediate design formats,
-and a complete Yosys log.
+and separate Yosys and OpenSTA logs.
 
 ## Features
 
@@ -18,7 +18,8 @@ and a complete Yosys log.
 - Preservation and reporting of the `srambank_64x4x32_6t122` SRAM macro.
 - Parameterized clock, uncertainty, and I/O-delay settings in SDC.
 - Automatic conversion of the SDC clock period into the ABC delay target.
-- Run-specific snapshots of the merged Liberty, register library and ABC constraints.
+- OpenSTA setup and hold analysis with configurable path limits.
+- Run-specific snapshots of the merged Liberty, register library and driver/load constraints.
 - A separate timestamped result directory for every synthesis run.
 - Gate-level Verilog, JSON, RTLIL, area, timing, design-check, and QoR outputs.
 
@@ -34,7 +35,8 @@ Yosys-Front-End/
 |-- script/
 |   |-- run_synthesis.sh        # Main synthesis entry point
 |   |-- synth.ys                # Yosys synthesis template
-|   |-- abc.constr              # ABC driver and output-load template
+|   |-- abc.constr              # Shared driver and output-load template
+|   |-- opensta.tcl             # Post-mapping setup and hold analysis
 |   |-- merge_lib.py            # ASAP7 7.5T TT NLDM merger
 |   `-- *.py                    # File-list, Liberty, script, and QoR helpers
 |-- techlib/
@@ -50,22 +52,26 @@ tested with:
 
 - MSYS2 UCRT64
 - Yosys 0.56, including the bundled `yosys-abc` executable
-- Python 3.12
+- OpenSTA 3.2.0 (sta on PATH, installed separately)
+- Python 3.12 or newer
 - Bash and standard MSYS2 command-line utilities
 - Git
 
-Install the required packages from an MSYS2 UCRT64 terminal:
+Install the MSYS2 packages from an MSYS2 UCRT64 terminal:
 
 ```bash
 pacman -S --needed git python mingw-w64-ucrt-x86_64-yosys
 ```
 
-Ensure that the UCRT64 tools take precedence in the shell:
+Add the directory containing the native OpenSTA executable to the shell PATH.
+Keep its DLLs and Tcl runtime in the installation directory. Confirm all tools
+are available in the shell used for synthesis.
 
 ```bash
 export PATH=/ucrt64/bin:/usr/bin:$PATH
 hash -r
 yosys -V
+sta -version
 python3 --version
 ```
 
@@ -112,12 +118,16 @@ counts in the QoR report to see which cells the mapper selected.
 ```bash
 bash script/run_synthesis.sh
 bash script/run_synthesis.sh --vt rvt+lvt+slvt
+bash script/run_synthesis.sh --vt rvt+lvt --paths 100
 ```
 
 Each run expands the RTL list, converts the SDC clock period to an ABC target,
 and builds a new library from the selected source files. Yosys maps
 `top_design` and preserves the SRAM macro. Each run keeps its own inputs and
-outputs under `syn/`.
+outputs under `syn/`. OpenSTA reads the final gate-level netlist and
+the standard-cell and SRAM timing models. The default limit is 1000 full
+paths for setup and 1000 for hold. Use `--paths N` to change both limits.
+The endpoint summaries and WNS/TNS always cover the full design.
 
 ## RTL File Lists
 
@@ -140,8 +150,8 @@ Timing variables are defined in `sdc/top_design.sdc`. All time values are in
 nanoseconds:
 
 ```tcl
-set period            0.833
-set uncertainty_ratio 0.025
+set period            0.500
+set uncertainty_ratio 0.05
 set delay_min_ratio   0.03
 set delay_max_ratio   0.03
 ```
@@ -149,7 +159,10 @@ set delay_max_ratio   0.03
 The uncertainty and I/O delays are calculated as ratios of `period`, so timing
 assumptions can be adjusted without rewriting the individual constraints. The
 clock period is converted to picoseconds and passed to ABC through its `-D`
-delay target.
+delay target. OpenSTA reads the run's SDC in ns and reports timing in ps.
+Both tools use the selected input driver and output load from abc.constr.
+OpenSTA applies the driver to the data inputs only. The clock is ideal and
+the asynchronous reset is a false path.
 
 ## Generated Results
 
@@ -168,16 +181,21 @@ syn/2026_0718_211922/
 |-- rpt/
 |   |-- top_design_area.rpt
 |   |-- top_design_check.rpt
-|   |-- abc_nodes.rpt
+|   |-- top_design_check_setup.rpt
+|   |-- top_design_slacks.rpt
+|   |-- top_design_hold_endpoints.rpt
+|   |-- top_design_hold_timing.rpt
 |   |-- top_design_endpoints.rpt
 |   |-- top_design_timing.rpt
 |   `-- top_design_qor_summary.rpt
 |-- tmp/
 |-- abc.constr
 |-- abc_mapping.ys
-|-- abc_mapped.blif
-|-- abc_network.gml
-|-- timing.abc
+|-- mapping.abc
+|-- opensta.tcl
+|-- worst_max.json
+|-- worst_min.json
+|-- top_design_opensta.log
 |-- asap7_tt_merged.lib
 |-- seq.lib
 |-- rtl_sources.ys
@@ -188,38 +206,36 @@ syn/2026_0718_211922/
 `-- top_design_yosys.log
 ```
 
-The copied SDC and generated scripts preserve the exact setup used for each
-run. Standalone merged libraries are independent of these snapshots.
+To repeat timing analysis without synthesizing again, run the following from
+the project root with the appropriate run name. Keep the SRAM libraries in
+their original project location.
 
-## Report Scope and Limitations
+```bash
+run=syn/2026_0718_211922
+sta -no_init -no_splash -exit "$run/opensta.tcl"
+python3 script/summarize_qor.py "$run"
+```
 
-The timing report is generated by ABC from NLDM cell data before placement and
-routing. It does not include extracted interconnect parasitics, clock-tree
-delay, signal integrity, or sign-off STA analysis. The SRAM is kept as a macro
-and is not part of the ABC combinational critical-path trace; its Liberty timing
-table ranges are reported separately in the QoR summary.
+## Report scope
 
-### Timing metrics in the QoR summary
+OpenSTA checks the mapped design with ideal clocks and Liberty timing arcs,
+including registers and SRAM. The estimates exclude clock-tree insertion,
+routed parasitics and signal integrity effects. Setup and hold use the same
+TT libraries. Negative slack is reported as a design violation. A successful
+run means the tools completed and the QoR checks passed.
 
-The flow saves the mapped combinational network as `abc_mapped.blif`. A separate
-`yosys-abc` process reads this snapshot with the same Liberty, input driver and
-output load. It reports node arrivals and writes the connectivity graph without
-remapping. The summary checks the replayed maximum delay against the original
-ABC report. Missing or inconsistent endpoint data gives `N/A` for aggregate
-metrics, including when summarizing older runs.
-
-| Field | Definition |
+| Report or field | Meaning |
 |---|---|
-| Worst path slack | Signed difference between the SDC period and maximum ABC delay |
-| WNS | Minimum of zero and the worst path slack |
-| TNS | Sum of all negative endpoint slacks |
-| Violating paths | Count of endpoints with negative slack, one worst path per endpoint |
-| Worst path logic levels | Gates in the worst path trace, including buffers and inverters and excluding the input |
+| top_design_timing.rpt | Full setup paths in ascending slack order |
+| top_design_hold_timing.rpt | Full hold paths in ascending slack order |
+| top_design_slacks.rpt | OpenSTA design-wide WNS, TNS and worst signed slack in ps |
+| top_design_check_setup.rpt | Constraint checks, including missing input delays. The asynchronous reset is intentionally excluded from I/O timing. |
+| WNS | Negative part of the worst signed slack |
+| TNS | Sum of negative endpoint slacks, one per failing pin |
+| Violating endpoints | Failing pins in the complete endpoint report for that analysis |
+| Violating paths in report | Negative-slack paths in the limited detail report. Multiple paths may share a pin. |
+| Worst path logic levels | Combinational arcs along the worst data path, including buffers and inverters |
 
-`rpt/top_design_endpoints.rpt` lists the ABC outputs in order of increasing slack.
-Each output has the same period budget. ABC prints node times to 0.1 ps and its
-maximum delay to 0.01 ps, so results near zero slack are approximate. These
-metrics cover only the combinational network sent to ABC. They exclude
-clock-to-Q, setup, hold, SRAM timing, and routing. The uncertainty and I/O
-margins are separate estimates. The violation count does not enumerate every
-possible route through the logic.
+The QoR script checks endpoint slacks against OpenSTA totals and verifies the
+worst reported slack. It sorts near ties by printed slack and caps the total
+across groups. The path limit is an upper bound when fewer paths exist.

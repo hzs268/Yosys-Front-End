@@ -18,7 +18,10 @@ set_clock_uncertainty -hold  $uncertainty [get_clocks core_clk]
 
 # External input/output delay, including
 # the SRAM control/address/write-data inputs and SRAM read-data outputs.
-set data_inputs [remove_from_collection [all_inputs] [get_ports {clk rst_n}]]
+set data_inputs [lmap port [all_inputs] {
+    if {[get_name $port] in {clk rst_n}} {continue}
+    set port
+}]
 set_input_delay  -clock core_clk -min $delay_min $data_inputs
 set_input_delay  -clock core_clk -max $delay_max $data_inputs
 set_output_delay -clock core_clk -min $delay_min [all_outputs]

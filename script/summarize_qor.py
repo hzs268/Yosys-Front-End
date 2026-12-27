@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a concise QoR report from the detailed Yosys/ABC reports."""
+"""Create a concise QoR report from the detailed Yosys and OpenSTA reports."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from abc_endpoints import logic_levels, report_endpoints
+from opensta_qor import read_metrics, timing_section
 from sdc_utils import read_sdc_constraints
 
 
@@ -100,13 +100,11 @@ def main() -> None:
     run_dir = Path(sys.argv[1])
     rpt_dir = run_dir / "rpt"
     area_report = rpt_dir / "top_design_area.rpt"
-    timing_report = rpt_dir / "top_design_timing.rpt"
     netlist_json = run_dir / "top_design.json"
     sdc_file = run_dir / "top_design.sdc"
     output = rpt_dir / "top_design_qor_summary.rpt"
 
     area_text = area_report.read_text(encoding="utf-8")
-    timing_text = timing_report.read_text(encoding="utf-8")
     design = json.loads(netlist_json.read_text(encoding="utf-8"))
     constraints = read_sdc_constraints(sdc_file)
     clock_period_ps = 1000.0 * constraints.period_ns
@@ -119,17 +117,9 @@ def main() -> None:
     seq_match = re.search(
         r"used for sequential elements:\s*([0-9.]+)\s*\(([0-9.]+)%\)", area_text
     )
-    timing_match = re.search(
-        r"Gates\s*=\s*(\d+).*?Area\s*=\s*([0-9.]+).*?Delay\s*=\s*([0-9.]+)\s*ps",
-        timing_text,
-    )
-    path_match = re.search(
-        r"^ABC: Start-point\s*=\s*(.*?)\.\s+End-point\s*=\s*(.*)\.\s*$",
-        timing_text,
-        flags=re.MULTILINE,
-    )
-    if not (area_match and seq_match and timing_match and path_match):
-        raise RuntimeError("Could not parse the generated area/timing reports")
+    if not (area_match and seq_match):
+        raise RuntimeError("Could not parse the generated area report")
+    metrics = read_metrics(run_dir, clock_period_ps)
 
     cell_types = [
         cell["type"] for cell in design["modules"][TOP_MODULE]["cells"].values()
@@ -166,18 +156,11 @@ def main() -> None:
         for cell in cell_types
         if (m := re.search(r"_ASAP7_75t_(R|L|SL)$", cell))
     )
-    legacy = sum(t.endswith("_ASAP7_6t_L") for t in cell_types)
-    if legacy and vt_counts:
-        raise ValueError("Mixed 6T and 7.5T standard cells in one netlist")
-    if legacy:
-        vt_counts["LVT"] = legacy
-    track = "6" if legacy else "7.5"
-    library = re.search(r'Library "asap7sc7p5t_([A-Z_]+)_TT_merged"', timing_text)
-    configured = library[1].replace("_", "+") if library else "+".join(sorted(vt_counts))
-    driver_match = re.search(r'Setting driving cell to be "([^"]+)"', timing_text)
-    driver = driver_match[1] if driver_match else "unknown"
-    load_match = re.search(r"Setting output load to be ([0-9]+[.][0-9]+)", timing_text)
-    load = f"{float(load_match[1]):.2f} fF" if load_match else "unknown"
+    with (run_dir / "asap7_tt_merged.lib").open(encoding="utf-8") as stream:
+        library = re.search(r"library\s*\(asap7sc7p5t_([A-Z_]+)_TT_merged\)", stream.read(16384))
+    if not library:
+        raise ValueError("Cannot identify the merged ASAP7 library")
+    configured = library[1].replace("_", "+")
     total_area = float(area_match.group(1))
     sram_total_area = sum(count * area for _, count, area, _ in sram_macros)
     standard_cell_area = total_area - sram_total_area
@@ -186,17 +169,6 @@ def main() -> None:
         100.0 * sequential_area / standard_cell_area
         if standard_cell_area
         else float("nan")
-    )
-
-    abc_gates = int(timing_match.group(1))
-    abc_area = float(timing_match.group(2))
-    delay_ps = float(timing_match.group(3))
-    raw_slack_ps = round(clock_period_ps - delay_ps, 9)
-    levels = logic_levels(timing_text)
-    endpoint_lines = report_endpoints(run_dir, clock_period_ps, delay_ps)
-    uncertainty_slack_ps = clock_period_ps - clock_uncertainty_ps - delay_ps
-    input_slack_ps = (
-        clock_period_ps - clock_uncertainty_ps - input_delay_max_ps - delay_ps
     )
 
     lines = [
@@ -209,14 +181,14 @@ def main() -> None:
         "-----------------------------------------",
         f"Top module                  : {TOP_MODULE}",
         f"SDC snapshot                : {sdc_file.as_posix()}",
-        f"Standard-cell corner        : ASAP7 {track}-track {configured} TT",
+        f"Standard-cell corner        : ASAP7 7.5-track {configured} TT",
         f"Used SRAM macro types       : {len(sram_macros)}",
         f"Clock period                : {clock_period_ps:.2f} ps "
         f"({1000.0 / clock_period_ps:.3f} GHz)",
         f"Clock uncertainty           : {clock_uncertainty_ps:.2f} ps",
         f"Maximum input/output delay  : {input_delay_max_ps:.2f} ps",
-        f"ABC input driver            : {driver}",
-        f"ABC output load             : {load}",
+        f"Input driver                : {metrics['driver']}",
+        f"Output load                 : {float(metrics['load_ff']):.2f} fF",
         "",
         "-----------------------------------------",
         "Area",
@@ -247,26 +219,10 @@ def main() -> None:
             )
     else:
         lines.append("No SRAM macro instances found in the synthesized top module.")
+    lines.extend(timing_section(run_dir, metrics, "max"))
+    lines.extend(timing_section(run_dir, metrics, "min"))
     lines.extend(
         [
-            "",
-            "-----------------------------------------",
-            "Timing (ABC pre-layout NLDM)",
-            "-----------------------------------------",
-            f"ABC combinational gates     : {abc_gates}",
-            f"ABC combinational area      : {abc_area:.2f}",
-            f"WNS                         : {min(0.0, raw_slack_ps):.2f} ps",
-            *endpoint_lines,
-            f"Worst path slack            : {raw_slack_ps:.2f} ps",
-            f"Worst path delay            : {delay_ps:.2f} ps",
-            f"Worst path logic levels     : {levels if levels is not None else 'N/A'}",
-            f"Slack after uncertainty     : {uncertainty_slack_ps:.2f} ps",
-            f"With uncertainty + I/O      : {input_slack_ps:.2f} ps",
-            f"Worst path start point      : {path_match.group(1)}",
-            f"Worst path end point        : {path_match.group(2)}",
-            "Status (ABC period budget)  : VIOLATED"
-            if raw_slack_ps < 0
-            else "Status (ABC period budget)  : MET",
             "",
             "-----------------------------------------",
             "SRAM Liberty timing-table envelopes by used macro (ns)",
@@ -289,19 +245,22 @@ def main() -> None:
             "",
             "Coverage and limitations",
             "------------------------",
-            "ABC estimates use the same period for every combinational output.",
-            "WNS is the negative part of the worst slack. TNS sums negative slack",
-            "once per output. Violating paths count one worst path per failing output.",
-            "Levels include buffers and inverters and exclude the input (Path 0).",
-            "Node arrivals have 0.1 ps resolution. The worst delay uses 0.01 ps.",
-            "Uncertainty and I/O margins are separate estimates. No clock-to-Q, setup,",
-            "hold, SRAM arcs or routing parasitics enter these metrics.",
+            "OpenSTA uses ideal clocks, SDC uncertainty and I/O delays, register",
+            "and SRAM Liberty checks, input drivers and output loads. No routed RC.",
+            "WNS and TNS cover all constrained endpoints, even when paths are capped.",
+            "Violating endpoints count each failing pin once. Reported paths may",
+            "share endpoints. Levels count combinational data arcs including buffers.",
             "",
             "Detailed reports",
             "----------------",
-            f"Area   : {(rpt_dir / 'top_design_area.rpt').as_posix()}",
-            f"Timing : {(rpt_dir / 'top_design_timing.rpt').as_posix()}",
-            f"Log    : {(run_dir / 'top_design_yosys.log').as_posix()}",
+            f"Area            : {area_report.as_posix()}",
+            f"Setup           : {rpt_dir.as_posix()}/top_design_timing.rpt",
+            f"Hold            : {rpt_dir.as_posix()}/top_design_hold_timing.rpt",
+            f"Setup endpoints : {rpt_dir.as_posix()}/top_design_endpoints.rpt",
+            f"Hold endpoints  : {rpt_dir.as_posix()}/top_design_hold_endpoints.rpt",
+            f"SDC checks      : {rpt_dir.as_posix()}/top_design_check_setup.rpt",
+            f"OpenSTA log     : {run_dir.as_posix()}/top_design_opensta.log",
+            f"Yosys log       : {run_dir.as_posix()}/top_design_yosys.log",
         ]
     )
     output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

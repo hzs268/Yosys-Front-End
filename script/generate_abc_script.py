@@ -21,21 +21,17 @@ def main() -> None:
     run_dir = output.parent.as_posix()
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Keep Yosys 0.56's default -liberty/-constr/-D sequence and export its
-    # mapped combinational network. Run verbose stime outside Yosys on Windows.
-    (output.parent / "timing.abc").write_text(
+    # Keep the Yosys 0.56 mapping and sizing sequence without ABC reporting.
+    (output.parent / "mapping.abc").write_text(
         "strash; &get -n; &fraig -x; &put; scorr; dc2; dretime\n"
         f"retime -o -D {period_text}; strash; &get -n; &dch -f\n"
-        f"&nf -D {period_text}; &put; buffer; upsize -D {period_text}; dnsize -D {period_text}\n"
-        "stime -p\n"
-        f"write_blif {run_dir}/abc_mapped.blif\n",
+        f"&nf -D {period_text}; &put; buffer; upsize -D {period_text}; dnsize -D {period_text}\n",
         encoding="utf-8",
         newline="\n",
     )
     output.write_text(
         "# Generated from sdc/top_design.sdc; do not edit.\n"
-        f"tee -o {run_dir}/rpt/top_design_timing.rpt abc "
-        f"-script {run_dir}/timing.abc "
+        f"abc -script {run_dir}/mapping.abc "
         f"-liberty {run_dir}/asap7_tt_merged.lib "
         f"-constr {run_dir}/abc.constr -D {period_text}\n",
         encoding="utf-8",

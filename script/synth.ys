@@ -48,8 +48,7 @@ opt_clean
 
 # The generated ABC command converts the period in sdc/top_design.sdc from
 # nanoseconds to picoseconds. The constraint file supplies the input driver
-# and a 1 fF output load; using -constr also makes ABC print its detailed
-# stime timing report.
+# and a 1 fF output load for sizing. OpenSTA analyzes the final netlist.
 script @RUN_DIR@/abc_mapping.ys
 clean -purge
 
