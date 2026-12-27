@@ -1,1 +1,4 @@
+# -f rtl/lst/arith.lst
+# -f rtl/lst/cbb.lst
+
 rtl/src/top_design.v
